@@ -33,7 +33,7 @@ Skyrim SE / AE 用 SKSE プラグイン。フォロワーとの継続的な hand
 - **バージョン**: 1.1.0 (Skyrim 1.7.104.0 port)
 - **ソース**: https://github.com/Kei-BWV997/TETHER
 - **配布**: LoversLab（無料 / オープンソース）
-- **ライセンス**: MIT（ソース）／ CC0（ドキュメント）／ 第三者由来ファイルの扱いは `LICENSE` 参照
+- **Original upstream license:** MIT. This Skyrim 1.7.104 port is licensed under GPL-3.0-or-later. See [LICENSE.txt](LICENSE.txt).
 
 ---
 
