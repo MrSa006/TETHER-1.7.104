@@ -20,7 +20,9 @@ The release was built using Visual Studio/MSVC and direct xmake commands. The or
 
 The linked dependency is **CommonLibSSE-NG v9.1.0**, commit [`a898f469851c464d05137bb74b069dd234897643`](https://github.com/alandtse/CommonLibSSE-NG/tree/a898f469851c464d05137bb74b069dd234897643). The local dependency checkout was checked on 27 December 2026: the tag matched and `git status --short` was empty. Its OpenVR submodule was at `60eb187801956ad277f1cae6680e3a410ee0873b` (v1.0.15). Obtain the corresponding library source and license/exception notices from the pinned commit, including its submodules. The public commit link has not been independently retrieved in this environment; the revision was identified from the supplied local Git output and version strings in the DLL.
 
-This source tree is not the playable mod package. Original animations/other assets have separate permissions.
+The release was built using Visual Studio/MSVC and direct xmake commands. See [build notes](BUILD-PORT.md).
+
+The linked dependency is **CommonLibSSE-NG v9.1.0**, commit [`a898f46`](https://github.com/alandtse/CommonLibSSE-NG/tree/a898f469851c464d05137bb74b069dd234897643). Its OpenVR submodule is at `60eb187` (v1.0.15).
 
 ---
 
