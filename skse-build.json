@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "name": "TETHER",
+  "version": "1.1.0",
+  "buildSystem": "xmake",
+  "requireMsvc": true,
+  "requirePdb": true,
+  "clean": false,
+  "xmake": {
+    "configureArgs": [
+      "f",
+      "-c",
+      "-y",
+      "-p",
+      "windows",
+      "-a",
+      "x64",
+      "-m",
+      "releasedbg",
+      "--skyrim_se=n",
+      "--skyrim_ae=y",
+      "--skyrim_vr=n"
+    ],
+    "buildArgs": [
+      "build",
+      "-y"
+    ]
+  },
+  "artifacts": {
+    "dll": "build/windows/x64/releasedbg/TETHER.dll",
+    "pdb": "build/windows/x64/releasedbg/TETHER.pdb"
+  },
+  "validation": {
+    "skseDeclaration": true,
+    "structDependent": true,
+    "requireAddressLibraryV5": false,
+    "privacy": true,
+    "hooks": [
+      {
+        "name": "SpeedHook",
+        "id": 37943,
+        "offset": "0x51",
+        "opcode": "E8",
+        "callTargetId": 19664
+      }
+    ]
+  },
+  "package": {
+    "enabled": true,
+    "distDirectory": "dist",
+    "output": "${Name}-${Version}-Skyrim-1.7.104-DLL.zip",
+    "files": [
+      {
+        "source": "${DLL}",
+        "destination": "SKSE/Plugins/TETHER.dll"
+      }
+    ]
+  }
+}
