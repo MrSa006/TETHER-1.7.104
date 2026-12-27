@@ -26,8 +26,6 @@ This source tree is not the playable mod package. Original animations/other asse
 
 # TETHER — Hand-Holding for Followers
 
-**Skyrim 1.7.104.0 port of v1.1.0 (source/build candidate):** see [README-1.7.104-TR.md](README-1.7.104-TR.md) and [VALIDATION-1.7.104.txt](VALIDATION-1.7.104.txt). The upstream documentation below is retained; sections about MCM and v1.0.2 describe the older release and are not installation instructions for this port.
-
 Skyrim SE / AE 用 SKSE プラグイン。フォロワーとの継続的な hand-hold（歩行・走行・地形移動を通して手が離れない接続）を Havok ball-and-socket constraint と kinematic な位置制御の組み合わせで実装する。
 
 - **バージョン**: 1.1.0 (Skyrim 1.7.104.0 port)
