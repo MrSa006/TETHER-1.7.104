@@ -86,7 +86,7 @@ namespace
 // The DLL uses game structures directly. Advertise only the verified runtime,
 // not version-independent Address Library or no-struct compatibility.
 SKSEPluginInfo(
-    .Version = { 1, 1, 0, 0 },
+    .Version = { 1, 2, 0, 0 },
     .Name = "TETHER",
     .Author = "legitassmotion",
     .StructCompatibility = SKSE::StructCompatibility::Dependent,

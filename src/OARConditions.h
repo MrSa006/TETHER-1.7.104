@@ -87,6 +87,22 @@ namespace TETHER::OARConditions
 		bool EvaluateImpl(RE::TESObjectREFR* a_refr, RE::hkbClipGenerator* a_cg, void* a_sm) const override;
 	};
 
+	// Global session-mode condition. Negate it in legacy locomotion submods
+	// to preserve the original role condition API and exclude Side by Side.
+	class IsSideBySideCondition : public Conditions::CustomCondition
+	{
+	public:
+		constexpr static inline std::string_view CONDITION_NAME = "TETHER_IsSideBySide"sv;
+		IsSideBySideCondition() = default;
+		RE::BSString GetName() const override { return CONDITION_NAME.data(); }
+		RE::BSString GetDescription() const override { return "True during the active Side by Side session."sv.data(); }
+		constexpr REL::Version GetRequiredVersion() const override { return { 1, 2, 0 }; }
+		RE::BSString GetArgument() const override { return ""sv.data(); }
+		RE::BSString GetCurrent(RE::TESObjectREFR* a_refr) const override;
+	protected:
+		bool EvaluateImpl(RE::TESObjectREFR* a_refr, RE::hkbClipGenerator* a_cg, void* a_sm) const override;
+	};
+
 	// Register all conditions with OAR. Call from SKSE kPostLoad handler.
 	void Register();
 }

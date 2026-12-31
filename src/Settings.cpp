@@ -36,6 +36,23 @@ namespace TETHER
 			f("General", "fExtDistThreshold", v.extDistThreshold);
 			f("General", "fExtDistDuration", v.extDistDuration);
 
+			f("General", "iHoldMode", v.holdMode);
+			f("SideBySide", "fOffsetRight", v.sideOffsetRight);
+			f("SideBySide", "fOffsetForward", v.sideOffsetForward);
+			f("SideBySide", "fFollowRadius", v.sideFollowRadius);
+			f("SideBySide", "fFingerCurl", v.sideFingerCurl);
+			f("SideBySide", "fPalmAlignment", v.sidePalmAlignment);
+			f("SideBySide", "bAutoPalmContact", v.sideAutoPalmContact);
+			f("SideBySide", "fContactDepth", v.sideContactDepth);
+			f("SideBySide", "fContactThickness", v.sideContactThickness);
+			f("SideBySide", "fCatchupRadius", v.sideCatchupRadius);
+			f("SideBySide", "fTetherIdealDist", v.sideTetherIdealDist);
+			f("SideBySide", "fTetherSlackDist", v.sideTetherSlackDist);
+			f("SideBySide", "fPlayerSpeedMultNear", v.sidePlayerSpeedMultNear);
+			f("SideBySide", "fPlayerSpeedMultFar", v.sidePlayerSpeedMultFar);
+			f("SideBySide", "fFollowerSpeedMult", v.sideFollowerSpeedMult);
+			f("SideBySide", "fPalmOffset", v.sidePalmOffset);
+
 			f("Position", "fOffsetRight", v.offsetRight);
 			f("Position", "fOffsetBack", v.offsetBack);
 			f("Position", "fFollowRadius", v.followRadius);
@@ -124,22 +141,45 @@ namespace TETHER
 		v_.extDistThreshold.store(500.0f);
 		v_.extDistDuration.store(3.0f);
 
-		v_.offsetRight.store(0.0f);
-		v_.offsetBack.store(-30.0f);
-		v_.followRadius.store(30.0f);
-		v_.catchupRadius.store(60.0f);
-
-		v_.tetherIdealDist.store(40.0f);
-		v_.tetherSlackDist.store(120.0f);
-		v_.playerSpeedMultNear.store(1.0f);
-		v_.playerSpeedMultFar.store(0.35f);
-		v_.followerSpeedMult.store(1.30f);
-		v_.palmOffset.store(5.0f);
-
-		v_.gripDelay.store(1.0f);
+		v_.holdMode.store(0);
+		ResetProfileToDefaults(false);
+		ResetProfileToDefaults(true);
 	}
 
-	void Settings::Load()
+	void Settings::ResetProfileToDefaults(bool side)
+    {
+        if (side) {
+            v_.sideOffsetRight.store(-45.0f);
+            v_.sideOffsetForward.store(10.0f);
+            v_.sideFollowRadius.store(5.0f);
+            v_.sideFingerCurl.store(0.65f);
+            v_.sidePalmAlignment.store(0.0f);
+            v_.sideAutoPalmContact.store(true);
+            v_.sideContactDepth.store(0.36f);
+            v_.sideContactThickness.store(0.05f);
+			 v_.sideCatchupRadius.store(60.0f);
+			 v_.sideTetherIdealDist.store(40.0f);
+			 v_.sideTetherSlackDist.store(120.0f);
+			 v_.sidePlayerSpeedMultNear.store(0.75f);
+			 v_.sidePlayerSpeedMultFar.store(0.35f);
+			 v_.sideFollowerSpeedMult.store(1.3f);
+			 v_.sidePalmOffset.store(3.0f);
+        } else {
+            v_.offsetRight.store(0.0f);
+            v_.offsetBack.store(-30.0f);
+            v_.followRadius.store(30.0f);
+            v_.catchupRadius.store(60.0f);
+            v_.tetherIdealDist.store(40.0f);
+            v_.tetherSlackDist.store(120.0f);
+            v_.playerSpeedMultNear.store(1.0f);
+            v_.playerSpeedMultFar.store(0.35f);
+            v_.followerSpeedMult.store(1.30f);
+            v_.palmOffset.store(5.0f);
+            v_.gripDelay.store(1.0f);
+        }
+    }
+
+    void Settings::Load()
 	{
 		ResetToDefaults();
 		const bool hadDefaults = ReadIniInto(v_, GetDefaultsIniPath(), "author-defaults");

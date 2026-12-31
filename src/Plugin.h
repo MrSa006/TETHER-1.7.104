@@ -4,6 +4,6 @@
 namespace Plugin
 {
     using namespace std::literals;
-    inline constexpr REL::Version VERSION{ 1, 1, 0, 0 };
+    inline constexpr REL::Version VERSION{ 1, 2, 0, 0 };
     inline constexpr auto NAME = "TETHER"sv;
 }

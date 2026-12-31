@@ -5,6 +5,7 @@
 #include "NetImmerseUtils.h"
 
 #include <cmath>
+#include <format>
 
 namespace TETHER
 {
@@ -78,21 +79,21 @@ namespace TETHER
 		auto  ptr = target_.get();
 		if (a_actor->IsPlayerRef()) {
 			// Elastic tether: cap player speed based on distance to follower.
-			const float multNear = s.PlayerSpeedMultNear();
+			const float multNear = (IsSideBySideActive() ? s.SidePlayerSpeedMultNear() : s.PlayerSpeedMultNear());
 			if (!ptr) return multNear;
 			auto* follower = ptr.get();
 			if (!follower) return multNear;
 
 			const RE::NiPoint3 delta    = follower->GetPosition() - a_actor->GetPosition();
 			const float        distance = delta.Length();
-			const float        ideal    = s.TetherIdealDist();
-			const float        slack    = s.TetherSlackDist();
+			const float        ideal    = (IsSideBySideActive() ? s.SideTetherIdealDist() : s.TetherIdealDist());
+			const float        slack    = (IsSideBySideActive() ? s.SideTetherSlackDist() : s.TetherSlackDist());
 			const float        span     = (std::max)(1e-3f, slack - ideal);
 			const float        t        = std::clamp((distance - ideal) / span, 0.0f, 1.0f);
-			return std::lerp(multNear, s.PlayerSpeedMultFar(), t);
+			return std::lerp(multNear, (IsSideBySideActive() ? s.SidePlayerSpeedMultFar() : s.PlayerSpeedMultFar()), t);
 		}
 		if (ptr && ptr.get() == a_actor) {
-			return s.FollowerSpeedMult();
+			return (IsSideBySideActive() ? s.SideFollowerSpeedMult() : s.FollowerSpeedMult());
 		}
 		return 1.0f;
 	}
@@ -179,12 +180,12 @@ namespace TETHER
 		auto& s = *Settings::GetSingleton();
 		auto* args = RE::MakeFunctionArguments(
 			std::move(a_player),
-			float{ s.OffsetRight() },
-			float{ s.OffsetBack() },
+			float{ IsSideBySideActive() ? sideRight_ : s.OffsetRight() },
+			float{ IsSideBySideActive() ? sideForward_ : s.OffsetBack() },
 			float{ 0.0f },
 			float{ 0.0f }, float{ 0.0f }, float{ 0.0f },
-			float{ s.CatchupRadius() },
-			float{ s.FollowRadius() });
+			float{ (IsSideBySideActive() ? s.SideCatchupRadius() : s.CatchupRadius()) },
+			float{ IsSideBySideActive() ? sideFollow_ : s.FollowRadius() });
 
 		RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
 		const bool ok = vm->DispatchMethodCall(handle, "Actor"sv, "KeepOffsetFromActor"sv, args, callback);
@@ -222,14 +223,20 @@ namespace TETHER
 			pRag ? "OK" : "FAILED"sv, fRag ? "OK" : "FAILED"sv);
 
 		// AddHavokBallAndSocketConstraint is a global (static) function on Game.
-		const float palmZ = Settings::GetSingleton()->PalmOffset();
+		const float palmZ = (IsSideBySideActive() ? Settings::GetSingleton()->SidePalmOffset() : Settings::GetSingleton()->PalmOffset());
+		const RE::NiPoint3 playerContact = IsSideBySideActive() && adaptiveContact_ ? pContact_ : RE::NiPoint3{0.0f, 0.0f, palmZ};
+		const RE::NiPoint3 followerContact = IsSideBySideActive() && adaptiveContact_ ? fContact_ : RE::NiPoint3{0.0f, 0.0f, palmZ};
+		if (IsSideBySideActive()) {
+			logger::info("Side contact points: adaptive={} player=({:.2f},{:.2f},{:.2f}) follower=({:.2f},{:.2f},{:.2f})"sv,
+				adaptiveContact_, playerContact.x, playerContact.y, playerContact.z, followerContact.x, followerContact.y, followerContact.z);
+		}
 		auto* args = RE::MakeFunctionArguments(
 			static_cast<RE::TESObjectREFR*>(a_player),
 			RE::BSFixedString{ "NPC L Hand [LHnd]"sv },
 			static_cast<RE::TESObjectREFR*>(a_follower),
 			RE::BSFixedString{ "NPC R Hand [RHnd]"sv },
-			float{ 0.0f }, float{ 0.0f }, float{ palmZ },
-			float{ 0.0f }, float{ 0.0f }, float{ palmZ });
+			float{ playerContact.x }, float{ playerContact.y }, float{ playerContact.z },
+			float{ followerContact.x }, float{ followerContact.y }, float{ followerContact.z });
 
 		RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
 		const bool ok = vm->DispatchStaticCall("Game"sv, "AddHavokBallAndSocketConstraint"sv, args, callback);
@@ -529,8 +536,203 @@ namespace TETHER
 		return true;
 	}
 
+	void TetherController::CacheFingerPose(FingerPose& pose, PalmPose& palm, RE::NiAVObject* hand, RE::NiAVObject* root, bool left)
+	{
+		pose = FingerPose{};
+		palm = PalmPose{};
+		using namespace NiSafe;
+		if (!IsValidNiObject(hand) || !IsSkeletonAttachedToScene(root) || !IsBoneUnderRoot(hand, root)) return;
+		const char side = left ? 'L' : 'R';
+		RE::NiAVObject* joints[4][3]{};
+		for (int digit = 1; digit <= 4; ++digit) {
+			for (int joint = 0; joint < 3; ++joint) {
+				auto name = std::format("NPC {} Finger{}{} [{}F{}{}]", side, digit, joint, side, digit, joint);
+				auto* n = root->GetObjectByName(RE::BSFixedString{ name.c_str() });
+				if (!IsValidNiObject(n) || !IsBoneUnderRoot(n, hand)) {
+					logger::info("Side finger pose: {} missing or not under held hand; skipping hand"sv, name);
+					return;
+				}
+				joints[digit - 1][joint] = n;
+			}
+		}
+		// The plane from knuckle spread and distal direction gives the palm side.
+		// Use mirrored anatomical handedness, not a hardcoded skeleton bone axis.
+		const auto distal = joints[1][0]->world.translate - hand->world.translate;
+		const auto spread = joints[3][0]->world.translate - joints[0][0]->world.translate;
+		auto inward = distal.Cross(spread);
+		if (!left) inward = -inward;
+		const float inwardLen = inward.Length();
+		if (!std::isfinite(inwardLen) || inwardLen < 0.01f) return;
+		inward /= inwardLen;
+		FingerPose candidate{};
+		constexpr float limits[] = { 0.42f, 0.60f, 0.35f };
+		for (int digit = 0; digit < 4; ++digit) {
+			for (int joint = 0; joint < 3; ++joint) {
+				auto* node = joints[digit][joint];
+				const auto dir = joint < 2 ?
+					joints[digit][joint+1]->world.translate - node->world.translate :
+					node->world.translate - joints[digit][joint-1]->world.translate;
+				auto axis = dir.Cross(inward);
+				const float axisLen = axis.Length();
+				if (!std::isfinite(axisLen) || axisLen < 0.01f) return;
+				axis /= axisLen;
+				auto local = node->world.rotate.Transpose() * axis;
+				const float localLen = local.Length();
+				if (!std::isfinite(localLen) || localLen < 0.01f) return;
+				local /= localLen;
+				auto& item = candidate[digit*3+joint];
+				item.node.reset(node);
+				item.baseRotation = node->local.rotate;
+				item.localAxis = local;
+				item.maxRadians = limits[joint];
+			}
+		}
+		pose = std::move(candidate);
+		// Keep anatomy in hand-local space so the target follows the arm pose.
+		palm.inwardLocal = hand->world.rotate.Transpose() * inward;
+		const float normalLen = palm.inwardLocal.Length();
+		if (std::isfinite(normalLen) && normalLen > 0.01f) {
+			palm.inwardLocal /= normalLen;
+			palm.valid = true;
+			// Convert the measured wrist-to-middle-knuckle vector and knuckle
+			// width into hand-local coordinates, compensating for actor scale.
+			const float scale = hand->world.scale;
+			if (std::isfinite(scale) && scale > 0.05f && scale < 10.0f) {
+				palm.knuckleLocal = (hand->world.rotate.Transpose() * distal) / scale;
+				palm.handWidthLocal = spread.Length() / scale;
+				const float length = palm.knuckleLocal.Length();
+				palm.dimensionsValid = std::isfinite(length) && length >= 1.0f && length <= 12.0f &&
+					std::isfinite(palm.handWidthLocal) && palm.handWidthLocal >= 0.5f && palm.handWidthLocal <= 10.0f;
+			}
+		}
+		logger::info("Side finger pose cached: {} hand, 12 joints"sv, left ? "left" : "right");
+	}
+
+	static bool NearRotation(const RE::NiMatrix3& a, const RE::NiMatrix3& b)
+	{
+		for (int i = 0; i < 3; ++i) {
+			for (int j = 0; j < 3; ++j) {
+				const float delta = a.entry[i][j] - b.entry[i][j];
+				if (!std::isfinite(delta) || std::abs(delta) > 0.0001f) return false;
+			}
+		}
+		return true;
+	}
+
+	void TetherController::RestorePalmAlignment(PalmPose& pose, RE::NiAVObject* hand, RE::NiAVObject* root)
+	{
+		using namespace NiSafe;
+		if (!pose.written) return;
+		if (IsValidNiObject(hand) && IsSkeletonAttachedToScene(root) && IsBoneUnderRoot(hand, root) &&
+			NearRotation(hand->local.rotate, pose.lastWritten)) {
+			hand->local.rotate = pose.baseRotation;
+			RE::NiUpdateData ud{};
+			hand->Update(ud);
+		}
+		pose.written = false;
+		pose.lastAngle = 0.0f;
+	}
+
+	void TetherController::ApplyPalmAlignment(PalmPose& pose, RE::NiAVObject* hand, RE::NiAVObject* root,
+		const RE::NiPoint3& toward, float strength, float delta)
+	{
+		using namespace NiSafe;
+		if (!pose.valid || !IsValidNiObject(hand) || !IsSkeletonAttachedToScene(root) ||
+			!IsBoneUnderRoot(hand, root) || !IsValidNiObject(hand->parent) || !IsBoneUnderRoot(hand->parent, root)) return;
+		if (strength <= 0.001f) {
+			RestorePalmAlignment(pose, hand, root);
+			return;
+		}
+		// Use the engine's latest local rotation unless our prior output is still there.
+		// This keeps the twist bounded; it is never added repeatedly to itself.
+		if (!pose.written || !NearRotation(hand->local.rotate, pose.lastWritten)) {
+			pose.baseRotation = hand->local.rotate;
+		}
+		const auto baseWorld = hand->parent->world.rotate * pose.baseRotation;
+		auto axis = baseWorld.GetVectorZ();
+		const float axisLen = axis.Length();
+		if (!std::isfinite(axisLen) || axisLen < 0.01f) return;
+		axis /= axisLen;
+		auto normal = baseWorld * pose.inwardLocal;
+		normal -= axis * normal.Dot(axis);
+		auto aim = toward - axis * toward.Dot(axis);
+		const float nLen = normal.Length(), aimLen = aim.Length();
+		if (!std::isfinite(nLen) || !std::isfinite(aimLen) || nLen < 0.01f || aimLen < 0.01f) return;
+		normal /= nLen;
+		aim /= aimLen;
+		const float sine = axis.Dot(normal.Cross(aim));
+		const float cosine = std::clamp(normal.Dot(aim), -1.0f, 1.0f);
+		float angle = std::atan2(sine, cosine);
+		if (!std::isfinite(angle)) return;
+		// Preserve the previous direction around the opposite-vector ambiguity.
+		if (cosine < -0.95f && std::abs(pose.lastAngle) > 0.01f) angle = std::copysign(std::abs(angle), pose.lastAngle);
+		constexpr float maxTwist = 0.610865f;  // 35 degrees, visual only
+		const float target = strength * std::clamp(angle, -maxTwist, maxTwist);
+		const float alpha = std::isfinite(delta) ? std::clamp(delta * 12.0f, 0.0f, 1.0f) : 0.0f;
+		pose.lastAngle = std::lerp(pose.lastAngle, target, alpha);
+		// The existing Havok attachment point is along hand-local +Z.
+		// Twisting only around Z leaves that offset and wrist position unchanged.
+		RE::NiMatrix3 twist;
+		twist.MakeZRotation(pose.lastAngle);
+		pose.lastWritten = pose.baseRotation * twist;
+		hand->local.rotate = pose.lastWritten;
+		pose.written = true;
+		RE::NiUpdateData ud{};
+		hand->Update(ud);
+	}
+
+	void TetherController::ApplyFingerPose(FingerPose& pose, RE::NiAVObject* hand, RE::NiAVObject* root, float strength)
+	{
+		using namespace NiSafe;
+		if (!pose[0].node || !IsValidNiObject(hand) || !IsSkeletonAttachedToScene(root) || !IsBoneUnderRoot(hand, root)) return;
+		// Check every reference before touching any pose. Skin/physics are not modified.
+		for (const auto& item : pose) {
+			if (!IsValidNiObject(item.node.get()) || !IsBoneUnderRoot(item.node.get(), hand)) return;
+		}
+		if (strength <= 0.001f) {
+			RestoreFingerPose(pose, hand, root);
+			return;
+		}
+		for (auto& item : pose) {
+			// An absolute local pose avoids accumulating rotation every update.
+			RE::NiMatrix3 curl;
+			curl.MakeRotation(item.maxRadians * strength, item.localAxis);
+			item.lastWritten = item.baseRotation * curl;
+			item.node->local.rotate = item.lastWritten;
+			item.written = true;
+		}
+		RE::NiUpdateData ud{};
+		hand->Update(ud);
+	}
+
+	void TetherController::RestoreFingerPose(FingerPose& pose, RE::NiAVObject* hand, RE::NiAVObject* root)
+	{
+		using namespace NiSafe;
+		if (!pose[0].node || !IsValidNiObject(hand) || !IsSkeletonAttachedToScene(root) || !IsBoneUnderRoot(hand, root)) return;
+		bool changed = false;
+		for (auto& item : pose) {
+			if (!item.written || !IsValidNiObject(item.node.get()) || !IsBoneUnderRoot(item.node.get(), hand)) continue;
+			// Don't clobber a pose already replaced by the animation engine.
+			if (item.node->local.rotate == item.lastWritten) {
+				item.node->local.rotate = item.baseRotation;
+				changed = true;
+			}
+			item.written = false;
+		}
+		if (changed) {
+			RE::NiUpdateData ud{};
+			hand->Update(ud);
+		}
+	}
+
 	void TetherController::ClearBones()
 	{
+		if (bones_.valid && IsSideBySideActive()) {
+			RestoreFingerPose(bones_.pFingers, bones_.pHand.get(), bones_.pRoot.get());
+			RestoreFingerPose(bones_.fFingers, bones_.fHand.get(), bones_.fRoot.get());
+			RestorePalmAlignment(bones_.pPalm, bones_.pHand.get(), bones_.pRoot.get());
+			RestorePalmAlignment(bones_.fPalm, bones_.fHand.get(), bones_.fRoot.get());
+		}
 		if (bones_.valid) {
 			auto rc = [](const RE::NiRefObject* o) -> unsigned {
 				return o ? static_cast<unsigned>(o->GetRefCount()) : 0u;
@@ -693,6 +895,19 @@ namespace TETHER
 		const float yaw = a_player->data.angle.z;
 		follower->SetAngle({ 0.0f, 0.0f, yaw });
 
+		if (IsSideBySideActive() && bones_.valid) {
+			const float alignmentSetting = s.SidePalmAlignment();
+			// The automatic physical anchors are not necessarily on local +Z.
+			// Do not apply visual wrist twist around a different axis while active.
+			const float alignment = !adaptiveContact_ && std::isfinite(alignmentSetting) ? std::clamp(alignmentSetting, 0.0f, 1.0f) : 0.0f;
+			const RE::NiPoint3 toLeft{ -std::cos(yaw), std::sin(yaw), 0.0f };
+			ApplyPalmAlignment(bones_.pPalm, bones_.pHand.get(), p3d, toLeft, alignment, a_delta);
+			ApplyPalmAlignment(bones_.fPalm, bones_.fHand.get(), f3d, -toLeft, alignment, a_delta);
+			const float setting = s.SideFingerCurl();
+			const float strength = std::isfinite(setting) ? std::clamp(setting, 0.0f, 1.0f) : 0.0f;
+			ApplyFingerPose(bones_.pFingers, bones_.pHand.get(), p3d, strength);
+			ApplyFingerPose(bones_.fFingers, bones_.fHand.get(), f3d, strength);
+		}
 		if (!kUseKinematicArm) {
 			return;
 		}
@@ -772,8 +987,21 @@ namespace TETHER
 		engageWorldspace_ = player->GetWorldspace();
 		extremeDistSecs_  = 0.0f;
 		ResetEngagingTimers();
+		auto& settings = *Settings::GetSingleton();
+		auto safe = [](float value, float lo, float hi, float fallback) {
+			return std::isfinite(value) ? std::clamp(value, lo, hi) : fallback;
+		};
+		sideRight_ = safe(settings.SideOffsetRight(), -65.0f, -25.0f, -45.0f);
+		sideForward_ = safe(settings.SideOffsetForward(), -20.0f, 25.0f, 10.0f);
+		sideFollow_ = safe(settings.SideFollowRadius(), 5.0f, 20.0f, 5.0f);
+		sideBySide_.store(settings.SideBySide(), std::memory_order_relaxed);
 		ApplyOffset(target, player);
 		state_ = State::Engaging;
+		if (IsSideBySideActive()) {
+			logger::info("engaging Side by Side: waiting for follower alignment R={} F={} radius={}"sv,
+				sideRight_, sideForward_, sideFollow_);
+			return;
+		}
 		logger::info("engaging: target='{}' (formID=0x{:08X}) — waiting for Enter clip (grip {:.2f}s after Enter, fallback {:.1f}s after engage)"sv,
 			target->GetName(), target->GetFormID(), Settings::GetSingleton()->GripDelay(), kEnterWaitMax);
 	}
@@ -816,6 +1044,7 @@ namespace TETHER
 			engageCell_       = nullptr;
 			engageWorldspace_ = nullptr;
 			state_            = State::Off;
+			sideBySide_.store(false, std::memory_order_relaxed);
 		}
 	}
 
@@ -847,6 +1076,29 @@ namespace TETHER
 
 		engagingSecs_ += a_delta;
 
+		if (IsSideBySideActive()) {
+			// Grip only after the follower reaches the intended side and faces roughly
+			// the same direction. Do not freeze the legacy Enter animation pose.
+			const float yaw = a_player->data.angle.z;
+			const auto delta = follower->GetPosition() - a_player->GetPosition();
+			const float right = delta.x * std::cos(yaw) - delta.y * std::sin(yaw);
+			const float forward = delta.x * std::sin(yaw) + delta.y * std::cos(yaw);
+			const float rError = right - sideRight_;
+			const float fError = forward - sideForward_;
+			const float heading = std::cos(follower->data.angle.z - yaw);
+			const float tolerance = (std::max)(18.0f, sideFollow_ + 8.0f);
+			const bool aligned = rError * rError + fError * fError <= tolerance * tolerance
+				&& right < -15.0f && std::abs(delta.z) <= 35.0f && heading >= 0.5f;
+			if (engagingSecs_ >= 0.6f && aligned) {
+				Grip(follower, a_player, "Side by Side aligned (normal pose)"sv);
+			} else if (engagingSecs_ >= 8.0f) {
+				logger::info("Side by Side alignment timeout: R={} F={} Z={} heading={}"sv,
+					right, forward, delta.z, heading);
+				CancelEngaging("side-by-side alignment timeout"sv);
+			}
+			return;
+		}
+
 		if (sinceEnterSecs_ < 0.0f) {
 			if (playerEnterSeen_.load(std::memory_order_relaxed)) {
 				sinceEnterSecs_ = 0.0f;
@@ -872,6 +1124,25 @@ namespace TETHER
 	void TetherController::Grip(RE::Actor* a_follower, RE::PlayerCharacter* a_player, std::string_view a_trigger)
 	{
 		CacheBones(a_follower, a_player);
+		adaptiveContact_ = false;
+		if (IsSideBySideActive() && bones_.valid) {
+			CacheFingerPose(bones_.pFingers, bones_.pPalm, bones_.pHand.get(), bones_.pRoot.get(), true);
+			CacheFingerPose(bones_.fFingers, bones_.fPalm, bones_.fHand.get(), bones_.fRoot.get(), false);
+			auto& settings = *Settings::GetSingleton();
+			if (settings.SideAutoPalmContact() && bones_.pPalm.dimensionsValid && bones_.fPalm.dimensionsValid) {
+				const float d = settings.SideContactDepth(), t = settings.SideContactThickness();
+				const float depth = std::isfinite(d) ? std::clamp(d, 0.25f, 0.90f) : 0.60f;
+				const float thickness = std::isfinite(t) ? std::clamp(t, 0.0f, 0.35f) : 0.18f;
+				auto contact = [depth, thickness](const PalmPose& palm) {
+					const float surface = std::clamp(palm.handWidthLocal * thickness, 0.0f, 2.0f);
+					return palm.knuckleLocal * depth + palm.inwardLocal * surface;
+				};
+				pContact_ = contact(bones_.pPalm);
+				fContact_ = contact(bones_.fPalm);
+				const float pLen = pContact_.Length(), fLen = fContact_.Length();
+				adaptiveContact_ = std::isfinite(pLen) && std::isfinite(fLen) && pLen <= 10.0f && fLen <= 10.0f;
+			}
+		}
 		if (kUseHavokConstraint) {
 			ApplyHavokConstraint(a_follower, a_player);
 		}
@@ -882,7 +1153,9 @@ namespace TETHER
 		auto& s = *Settings::GetSingleton();
 		logger::info("engaged: target='{}' (formID=0x{:08X}) trigger='{}' at +{:.0f}ms after hotkey offset(R={:.0f} B={:.0f} follow={:.0f}/catch={:.0f}) [kinematic={} constraint={}]"sv,
 			a_follower->GetName(), a_follower->GetFormID(), a_trigger, engagingSecs_ * 1000.0f,
-			s.OffsetRight(), s.OffsetBack(), s.FollowRadius(), s.CatchupRadius(),
+			IsSideBySideActive() ? sideRight_ : s.OffsetRight(),
+			IsSideBySideActive() ? sideForward_ : s.OffsetBack(),
+			IsSideBySideActive() ? sideFollow_ : s.FollowRadius(), (IsSideBySideActive() ? s.SideCatchupRadius() : s.CatchupRadius()),
 			kUseKinematicArm, kUseHavokConstraint);
 	}
 
@@ -898,6 +1171,7 @@ namespace TETHER
 		engageCell_       = nullptr;
 		engageWorldspace_ = nullptr;
 		state_            = State::Off;
+			sideBySide_.store(false, std::memory_order_relaxed);
 		logger::info("engaging cancelled: {} (at +{:.0f}ms after hotkey)"sv, a_reason, engagingSecs_ * 1000.0f);
 		ResetEngagingTimers();
 	}
@@ -928,6 +1202,7 @@ namespace TETHER
 		engageCell_       = nullptr;
 		engageWorldspace_ = nullptr;
 		state_            = State::Off;
+			sideBySide_.store(false, std::memory_order_relaxed);
 		logger::warn("ForceRelease: state → Off"sv);
 	}
 }

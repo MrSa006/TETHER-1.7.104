@@ -13,8 +13,15 @@
             "requiredVersion": "1.0.0.0"
         },
         {
+            "condition": "TETHER_IsSideBySide",
+            "requiredPlugin": "TETHER",
+            "requiredVersion": "1.2.0.0",
+            "negated": true
+        },
+        {
             "condition": "TETHER_IsTetheredPlayer",
-            "requiredVersion": "1.0.0"
+            "requiredPlugin": "TETHER",
+            "requiredVersion": "1.0.0.0"
         }
     ]
 }

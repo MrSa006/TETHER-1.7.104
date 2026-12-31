@@ -13,8 +13,8 @@ if not os.isfile(path.join(commonlib_root, "xmake.lua")) then
 end
 includes(commonlib_root)
 set_project("TETHER")
-set_version("1.1.0")
-set_license("GPL-3.0-or-later")
+set_version("1.2.0")
+set_license("MIT")
 set_languages("c++23")
 set_warnings("allextra")
 add_rules("mode.debug", "mode.releasedbg")

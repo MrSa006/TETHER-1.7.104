@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <array>
 
 namespace TETHER
 {
@@ -23,6 +24,7 @@ namespace TETHER
 		void  OnUpdate(RE::PlayerCharacter* a_player, float a_delta);
 		void  ForceRelease();  // Emergency cleanup (cell change, kPreLoadGame, etc.)
 		State GetState() const { return state_; }
+		bool IsSideBySideActive() const { return sideBySide_.load(std::memory_order_relaxed); }
 
 		// For OAR custom conditions: which role (if any) does `a_actor` play in the
 		// current tether? Returns true if the plugin is engaged AND the given actor
@@ -54,8 +56,42 @@ namespace TETHER
 		void        ApplyHavokConstraint(RE::Actor* a_follower, RE::Actor* a_player) const;
 		void        ReleaseHavokConstraint(RE::Actor* a_follower, RE::Actor* a_player) const;
 
+		// Visual test: only the held hands' four fingers, never the wrist constraint.
+		struct FingerJoint
+		{
+			RE::NiPointer<RE::NiAVObject> node;
+			RE::NiMatrix3 baseRotation;
+			RE::NiMatrix3 lastWritten;
+			RE::NiPoint3 localAxis;
+			float maxRadians = 0.0f;
+			bool written = false;
+		};
+		using FingerPose = std::array<FingerJoint, 12>;
+		struct PalmPose
+		{
+			RE::NiPoint3 inwardLocal;
+			RE::NiPoint3 knuckleLocal;
+			float handWidthLocal = 0.0f;
+			bool dimensionsValid = false;
+			RE::NiMatrix3 baseRotation;
+			RE::NiMatrix3 lastWritten;
+			float lastAngle = 0.0f;
+			bool valid = false;
+			bool written = false;
+		};
+		void ApplyPalmAlignment(PalmPose& pose, RE::NiAVObject* hand, RE::NiAVObject* root,
+			const RE::NiPoint3& toward, float strength, float delta);
+		void RestorePalmAlignment(PalmPose& pose, RE::NiAVObject* hand, RE::NiAVObject* root);
+		void CacheFingerPose(FingerPose& pose, PalmPose& palm, RE::NiAVObject* hand, RE::NiAVObject* root, bool left);
+		void ApplyFingerPose(FingerPose& pose, RE::NiAVObject* hand, RE::NiAVObject* root, float strength);
+		void RestoreFingerPose(FingerPose& pose, RE::NiAVObject* hand, RE::NiAVObject* root);
+
 		struct BoneCache
 		{
+			FingerPose pFingers{};
+			FingerPose fFingers{};
+			PalmPose pPalm{};
+			PalmPose fPalm{};
 			// NiPointer (ref-counted) instead of raw pointers to prevent dangling
 			// access if the actor's 3D is torn down while tethered. Per asdt123123's
 			// review — see NetImmerseUtils.h for full rationale.
@@ -103,6 +139,14 @@ namespace TETHER
 		void CancelEngaging(std::string_view a_reason);
 		void ResetEngagingTimers();
 
+		// Snapshot the chosen mode and side offsets until release. OAR reads the mode off-thread.
+		std::atomic<bool>     sideBySide_{ false };
+		float                 sideRight_ = -40.0f;
+		float                 sideForward_ = 10.0f;
+		float                 sideFollow_ = 5.0f;
+		bool                  adaptiveContact_ = false;
+		RE::NiPoint3          pContact_{};
+		RE::NiPoint3          fContact_{};
 		State                 state_             = State::Off;
 		RE::ActorHandle       target_;
 		BoneCache             bones_;

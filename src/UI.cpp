@@ -168,6 +168,11 @@ namespace TETHER::UI
 			bool  save     = false;
 
 			if (Section("General", kBlue, true)) {
+				const char* const modeNames[] = { "Lead by Hand", "Walk Side by Side" };
+				const std::uint32_t modeValues[] = { 0, 1 };
+				KeyCombo("Hold mode", modeNames, modeValues, v.holdMode,
+					"Applies the next time you hold hands. Side by Side is experimental; release first before switching.", save);
+				ImGui::Spacing();
 				KeyCombo("Keyboard key", kKbNames, kKbValues, v.keyboardKey,
 					"Key to hold hands (via the prompt, or directly when the prompt is off), and to let go while holding hands. Default: H", save);
 				KeyCombo("Gamepad button", kPadNames, kPadValues, v.gamepadKey,
@@ -198,7 +203,7 @@ namespace TETHER::UI
 			}
 
 			ImGui::Spacing();
-			if (Section("Position", kBlue, false)) {
+			if (!settings->SideBySide() && Section("Position (Lead by Hand)", kBlue, false)) {
 				Slider("Offset right", v.offsetRight, -40.0f, 40.0f, "%.0f u",
 					"Right/left offset of the follower relative to the player. Negative = left. Default: 0", save);
 				Slider("Offset back", v.offsetBack, -100.0f, 0.0f, "%.0f u",
@@ -211,35 +216,68 @@ namespace TETHER::UI
 			}
 
 			ImGui::Spacing();
-			if (Section("Tension & Grip", kBlue, false)) {
-				Slider("Ideal distance (no cap)", v.tetherIdealDist, 10.0f, 200.0f, "%.0f u",
-					"Within this player-follower distance, no speed cap. Default: 40", save);
-				Slider("Slack distance (max cap)", v.tetherSlackDist, 30.0f, 400.0f, "%.0f u",
-					"Beyond this distance, player speed is capped to walk speed. Between ideal and slack it lerps. Default: 120", save);
-				Slider("Player speed near", v.playerSpeedMultNear, 0.3f, 1.0f, "%.2fx",
-					"Player speed multiplier when the tether is close. Default: 1.00", save);
-				Slider("Player speed far", v.playerSpeedMultFar, 0.1f, 1.0f, "%.2fx",
-					"Player speed multiplier when the tether is stretched to the slack limit. Default: 0.35 (walk speed)", save);
-				Slider("Follower speed boost", v.followerSpeedMult, 1.0f, 2.5f, "%.2fx",
-					"Follower speed multiplier while holding hands. Default: 1.30", save);
-				Slider("Palm offset (into hand)", v.palmOffset, 0.0f, 15.0f, "%.1f u",
-					"How deep into the palm the constraint attaches. 0 = wrist. Default: 5", save);
+			if (settings->SideBySide() && Section("Position (Side by Side)", kBlue, false)) {
+				Slider("Left spacing##side", v.sideOffsetRight, -65.0f, -25.0f, "%.0f u",
+					"Negative = follower on the player's left. Default: -45. Changes apply on next engagement.", save);
+				Slider("Forward offset##side", v.sideOffsetForward, -20.0f, 25.0f, "%.0f u",
+					"Positive = in front; negative = behind. Default: 10. Changes apply on next engagement.", save);
+				Slider("Follow radius##side", v.sideFollowRadius, 5.0f, 20.0f, "%.0f u",
+					"Follower tolerance around the ideal spot. Default: 5.", save);
+				Slider("Catch-up radius##side", v.sideCatchupRadius, 10.0f, 200.0f, "%.0f u", "Side by Side catch-up distance. Default: 60. Re-engage to apply.", save);
+				Slider("Finger curl##side", v.sideFingerCurl, 0.0f, 1.0f, "%.2f",
+					"Experimental visual curl of the four fingers on the held hands only. 0 = normal pose; 1 = maximum curl. Default: 0.65.", save);
+				Toggle("Automatic palm contact##side", v.sideAutoPalmContact,
+					"Experimental: calculate each actor's palm contact from their hand dimensions. Release and hold again to apply. Disables visual wrist twist while active.", save);
+				ImGui::BeginDisabled(!v.sideAutoPalmContact.load());
+				Slider("Contact depth##side", v.sideContactDepth, 0.25f, 0.90f, "%.2f",
+					"Distance from wrist toward the middle knuckle (fraction). Default 0.36. Re-engage to apply.", save);
+				Slider("Contact thickness##side", v.sideContactThickness, 0.0f, 0.35f, "%.2f",
+					"Palm surface offset from the skeleton center, scaled to hand width. Default 0.05. Re-engage to apply.", save);
+				ImGui::EndDisabled();
+				ImGui::BeginDisabled(v.sideAutoPalmContact.load());
+				Slider("Palm alignment##side", v.sidePalmAlignment, 0.0f, 1.0f, "%.2f",
+					"Experimental bounded visual wrist twist toward the other hand. 0 = off, 1 = up to 35 degrees. Default: 0 (experimental manual alignment).", save);
+				ImGui::EndDisabled();
+				ImGui::TextWrapped("Side by Side: press the hold-hands key, then walk a few steps in open space until the follower aligns. The normal locomotion pose is used for this prototype.");
 				ImGui::TreePop();
 			}
 
 			ImGui::Spacing();
-			if (Section("Advanced (Animation-critical)", kOrange, false)) {
+			if (Section(settings->SideBySide() ? "Tension & Grip (Side by Side)" : "Tension & Grip (Lead by Hand)", kBlue, false)) {
+				Slider("Ideal distance (no cap)", (settings->SideBySide() ? v.sideTetherIdealDist : v.tetherIdealDist), 10.0f, 200.0f, "%.0f u",
+					"Within this player-follower distance, no speed cap. Default: 40", save);
+				Slider("Slack distance (max cap)", (settings->SideBySide() ? v.sideTetherSlackDist : v.tetherSlackDist), 30.0f, 400.0f, "%.0f u",
+					"Beyond this distance, player speed is capped to walk speed. Between ideal and slack it lerps. Default: 120", save);
+				Slider("Player speed near", (settings->SideBySide() ? v.sidePlayerSpeedMultNear : v.playerSpeedMultNear), 0.3f, 1.0f, "%.2fx",
+					"Player speed multiplier when the tether is close. Lead default: 1.00. Side by Side default: 0.75", save);
+				Slider("Player speed far", (settings->SideBySide() ? v.sidePlayerSpeedMultFar : v.playerSpeedMultFar), 0.1f, 1.0f, "%.2fx",
+					"Player speed multiplier when the tether is stretched to the slack limit. Default: 0.35 (walk speed)", save);
+				Slider("Follower speed boost", (settings->SideBySide() ? v.sideFollowerSpeedMult : v.followerSpeedMult), 1.0f, 2.5f, "%.2fx",
+					"Follower speed multiplier while holding hands. Default: 1.30", save);
+				Slider("Palm offset (into hand)", (settings->SideBySide() ? v.sidePalmOffset : v.palmOffset), 0.0f, 15.0f, "%.1f u",
+					"How deep into the palm the constraint attaches. 0 = wrist. Lead default: 5. Side by Side default: 3", save);
+				ImGui::TreePop();
+			}
+
+			ImGui::Spacing();
+			if (!settings->SideBySide() && Section("Advanced (Animation-critical)", kOrange, false)) {
 				ImGui::PushStyleColor(ImGuiCol_Text, kGray);
 				ImGui::TextWrapped("These values are tuned to match the shipped animation. Changes may break the visuals. Use \"Restore from shipped defaults\" below to revert.");
 				ImGui::PopStyleColor();
 				ImGui::Spacing();
 				Slider("Grip delay", v.gripDelay, 0.0f, 5.0f, "%.2f s",
-					"Seconds from the start of the reach-out (Enter) animation until the hands grip. The body pose at that moment is kept while holding hands. Default: 1.00", save);
+					"Seconds from the start of the reach-out (Enter) animation until the hands grip. The body pose at that moment is kept while holding hands. Lead default: 1.00. Side by Side default: 0.75", save);
 				ImGui::TreePop();
 			}
 
 			ImGui::Spacing();
 			if (Section("Presets", kOrange, false)) {
+                if (ImGui::Button(settings->SideBySide() ? "Reset Side by Side profile" : "Reset Lead by Hand profile")) {
+                    settings->ResetProfileToDefaults(settings->SideBySide());
+                    save = true;
+                }
+                HelpMarker("Restores only the selected mode's movement and grip settings. Hotkeys, auto-release, and the other mode stay unchanged.");
+                ImGui::Spacing();
 				ImGui::PushStyleColor(ImGuiCol_Text, kGray);
 				ImGui::TextWrapped("Export saves your current values to Data/SKSE/Plugins/TETHER_defaults.ini (author-shipped preset). Restore re-applies that preset over your current settings.");
 				ImGui::PopStyleColor();

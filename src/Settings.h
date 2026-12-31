@@ -22,6 +22,24 @@ namespace TETHER
 		std::atomic<float> extDistThreshold{};
 		std::atomic<float> extDistDuration{};
 
+		// Mode is selected for the next engagement (0 = Lead, 1 = Side by Side).
+		std::atomic<std::uint32_t> holdMode{};
+		std::atomic<float> sideOffsetRight{};
+		std::atomic<float> sideOffsetForward{};
+		std::atomic<float> sideFollowRadius{};
+		std::atomic<float> sideFingerCurl{};
+		std::atomic<float> sidePalmAlignment{};
+		std::atomic<bool> sideAutoPalmContact{};
+		std::atomic<float> sideContactDepth{};
+		std::atomic<float> sideContactThickness{};
+		std::atomic<float> sideCatchupRadius{};
+		std::atomic<float> sideTetherIdealDist{};
+		std::atomic<float> sideTetherSlackDist{};
+		std::atomic<float> sidePlayerSpeedMultNear{};
+		std::atomic<float> sidePlayerSpeedMultFar{};
+		std::atomic<float> sideFollowerSpeedMult{};
+		std::atomic<float> sidePalmOffset{};
+
 		// Follower positioning (KeepOffsetFromActor)
 		std::atomic<float> offsetRight{};
 		std::atomic<float> offsetBack{};
@@ -51,6 +69,7 @@ namespace TETHER
 		void Save() const;
 		void ExportDefaults() const;
 		bool RestoreDefaults();
+		void ResetProfileToDefaults(bool side);
 
 		SettingsValues&       Values() { return v_; }
 		const SettingsValues& Values() const { return v_; }
@@ -59,6 +78,23 @@ namespace TETHER
 		std::uint32_t GamepadKey() const { return v_.gamepadKey.load(); }
 		bool          ShowPrompt() const { return v_.showPrompt.load(); }
 		float         EngageDistance() const { return v_.engageDistance.load(); }
+
+		bool SideBySide() const { return v_.holdMode.load() == 1; }
+		float SideOffsetRight() const { return v_.sideOffsetRight.load(); }
+		float SideOffsetForward() const { return v_.sideOffsetForward.load(); }
+		float SideFollowRadius() const { return v_.sideFollowRadius.load(); }
+		float SideFingerCurl() const { return v_.sideFingerCurl.load(); }
+		float SidePalmAlignment() const { return v_.sidePalmAlignment.load(); }
+		bool SideAutoPalmContact() const { return v_.sideAutoPalmContact.load(); }
+		float SideContactDepth() const { return v_.sideContactDepth.load(); }
+		float SideContactThickness() const { return v_.sideContactThickness.load(); }
+		float SideCatchupRadius() const { return v_.sideCatchupRadius.load(); }
+		float SideTetherIdealDist() const { return v_.sideTetherIdealDist.load(); }
+		float SideTetherSlackDist() const { return v_.sideTetherSlackDist.load(); }
+		float SidePlayerSpeedMultNear() const { return v_.sidePlayerSpeedMultNear.load(); }
+		float SidePlayerSpeedMultFar() const { return v_.sidePlayerSpeedMultFar.load(); }
+		float SideFollowerSpeedMult() const { return v_.sideFollowerSpeedMult.load(); }
+		float SidePalmOffset() const { return v_.sidePalmOffset.load(); }
 
 		float OffsetRight() const { return v_.offsetRight.load(); }
 		float OffsetBack() const { return v_.offsetBack.load(); }

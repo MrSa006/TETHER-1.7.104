@@ -60,10 +60,23 @@ namespace TETHER::OARConditions
 		return TetherController::GetSingleton()->IsEngagingFollower(a_refr) ? "true"sv.data() : "false"sv.data();
 	}
 
+	bool IsSideBySideCondition::EvaluateImpl(RE::TESObjectREFR*, RE::hkbClipGenerator*, void*) const
+	{
+		return TetherController::GetSingleton()->IsSideBySideActive();
+	}
+
+	RE::BSString IsSideBySideCondition::GetCurrent(RE::TESObjectREFR*) const
+	{
+		return TetherController::GetSingleton()->IsSideBySideActive() ? "true"sv.data() : "false"sv.data();
+	}
+
 	void Register()
 	{
 		using namespace OAR_API::Conditions;
 
+		const auto side = AddCustomCondition<IsSideBySideCondition>();
+		logger::info("OAR condition register (TETHER_IsSideBySide): {}"sv,
+			side == APIResult::OK ? "OK"sv : "FAILED"sv);
 		const auto p = AddCustomCondition<IsTetheredPlayerCondition>();
 		logger::info("OAR condition register (TETHER_IsTetheredPlayer): {}"sv,
 			p == APIResult::OK ? "OK"sv : "FAILED"sv);
